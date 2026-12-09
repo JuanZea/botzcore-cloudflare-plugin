@@ -11,7 +11,8 @@ dependen de ninguna de sus máquinas, y una copia de sus archivos adjuntos, que 
     motores (`POST /<base>/v3/pipeline`), y cada base (`<entorno>.<parte>`) es un Durable Object con su SQLite, que
     se crea la primera vez que se le pregunta. No retiene, no cuenta ni lista: eso lo escriben los motores en cada
     base. Las transacciones del motor (`BEGIN` … `COMMIT`/`ROLLBACK`) las hace con `transactionSync`, porque la SQLite
-    de un Durable Object no acepta esas órdenes.
+    de un Durable Object no acepta esas órdenes. Tampoco deja leer `PRAGMA page_count`, que es como un motor
+    pregunta cuánto pesa una base: lo contesta él, con lo que Cloudflare dice que pesa (`databaseSize`).
   - Un depósito de R2, `botzcore-data`, para la copia de los archivos, que los motores leen y escriben como S3 con un
     token de ese depósito solo (`botzcore-data-files`, uno a la vez), y una regla que borra lo apartado (`swept/`) a
     los 30 días. Cada motor sube ahí lo que se adjunta y baja lo que le falte cuando le hace falta.

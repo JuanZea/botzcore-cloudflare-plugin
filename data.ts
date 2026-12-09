@@ -43,6 +43,9 @@ type Step = { stmt: Stmt; condition?: Condition | null };
 /** What a statement came to, as libSQL says it. */
 type Result = { cols: { name: string; decltype: null }[]; rows: Said[][]; affected_row_count: number; last_insert_rowid: string | null; rows_read: number; rows_written: number };
 
+/** The question of how many pages a base has, which is answered here and not put to it. */
+const pages = /^\s*PRAGMA\s+page_count\s*;?\s*$/i;
+
 /** What a base is called: `<environment>.<part>`, as an engine names it. */
 const named = /^[A-Za-z0-9_-]{1,64}\.[a-z0-9-]{1,32}$/;
 
@@ -103,6 +106,13 @@ export class Base extends DurableObject<Own> {
 	#execute(stmt: Stmt): Result {
 		if (typeof stmt?.sql !== 'string') throw new Error('A statement with no SQL.');
 		const { sql } = this.ctx.storage;
+		// How many pages it has is how an engine asks what a base weighs, as of a file; Cloudflare's SQLite does not let
+		// it be read, but says what the base weighs, which is that many pages.
+		if (pages.test(stmt.sql)) {
+			const size = Number(sql.exec('PRAGMA page_size').one().page_size);
+			const read = { cols: [{ name: 'page_count', decltype: null }], rows: [[saidOf(Math.ceil(sql.databaseSize / size))]] };
+			return { ...read, affected_row_count: 0, last_insert_rowid: null, rows_read: 0, rows_written: 0 };
+		}
 		const cursor = sql.exec(stmt.sql, ...(stmt.args ?? []).map(given));
 		const rows = [...cursor.raw()].map((row) => row.map(saidOf));
 		const cols = cursor.columnNames.map((name) => ({ name, decltype: null }));

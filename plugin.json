@@ -2,6 +2,6 @@
 	"id": "cloudflare",
 	"name": "Cloudflare",
 	"description": "Guarda tus datos y tus archivos en tu propia cuenta de Cloudflare, donde no dependen de ninguna de tus máquinas.",
-	"version": "0.8.0",
+	"version": "0.9.0",
 	"files": { "data.mjs": "data.ts" }
 }
