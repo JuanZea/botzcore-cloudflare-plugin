@@ -1,10 +1,13 @@
-//! This plugin's part on a machine: putting a person's store in a Cloudflare account of their own (house.ts), with
-//! a token of that account that they hand over for the purpose. Done from one of their machines, and not from the
-//! page, because Cloudflare's API does not answer a browser.
+//! This plugin's part on a machine: putting a person's stores in a Cloudflare account of their own, with a token of
+//! that account that they hand over for the purpose. Two: the program that runs their bases (data.ts), and a bucket of
+//! R2 for their files, with a token of that bucket alone that the engines ask it as S3 with, and a rule that takes
+//! away what was set aside there after a while. Done from one of their machines, and not from the page, because
+//! Cloudflare's API does not answer a browser.
 //!
-//! The token is used for this and for nothing else, and is not kept here: the store keeps it, in that account, to
-//! put each newer one of itself in place. What is answered is where the store answers and what it is asked with,
-//! which the plugin's part for the page has botzcore write down (ui.ts): nothing of what is in it is read here.
+//! The token handed over is used for this and for nothing else, and is not kept here: the program keeps it, in that
+//! account, to put each newer one of itself in place. What is answered is where each store answers and what it is
+//! asked with, which the plugin's part for the page has botzcore write down (ui.ts): nothing of what is in them is
+//! read here.
 //!
 //! The program it puts there is the one this plugin publishes, beside its plugin.json, and only where it is the one
 //! that plugin.json says. Nothing of it is signed: it is trusted as the plugin is.
@@ -19,10 +22,20 @@ const API: &str = "https://api.cloudflare.com/client/v4";
 /// What the program is called in the account it is put in.
 const SCRIPT: &str = "botzcore-data";
 
-/// What the bucket of R2 its files are kept in is called, in that same account (installing.ts).
+/// What the bucket of R2 the files are kept in is called, in that same account (installing.ts).
 const BUCKET: &str = "botzcore-data";
 
-/// Where this plugin is published (its latest release): its plugin.json, and beside it the store (installing.ts).
+/// What the token the engines ask that bucket with is called in the account: one at a time, the last one made.
+const FILES_TOKEN: &str = "botzcore-data-files";
+
+/// What a token may do that lets it read, write and list what is in a bucket, and nothing else (Cloudflare's own name).
+const BUCKET_ITEMS: &str = "Workers R2 Storage Bucket Item Write";
+
+/// For how long what was set aside in the bucket (`swept/`) is kept before it is gone for good, in seconds: as the
+/// engines keep it on a machine (botzcore, engine/src/attached, `SWEPT`).
+const SWEPT: u64 = 30 * 24 * 60 * 60;
+
+/// Where this plugin is published (its latest release): its plugin.json, and beside it the program (installing.ts).
 const PUBLISHED: &str = "https://github.com/JuanZea/botzcore-cloudflare-plugin/releases/latest/download";
 
 const LOGGED: &str = "El motivo quedó en el registro del motor de esa máquina.";
@@ -136,7 +149,7 @@ fn subdomain_of(agent: &ureq::Agent, token: &str, account: &str) -> Result<Strin
     })
 }
 
-/// The store published now: only the one its plugin.json says.
+/// The program published now: only the one its plugin.json says.
 fn handed(agent: &ureq::Agent) -> Result<Vec<u8>, Stopped> {
     let fetch = |name: &str| -> Option<Vec<u8>> {
         let mut answered = agent.get(format!("{PUBLISHED}/{name}")).call().ok()?;
@@ -145,19 +158,19 @@ fn handed(agent: &ureq::Agent) -> Result<Vec<u8>, Stopped> {
         }
         answered.body_mut().with_config().limit(8 * 1024 * 1024).read_to_vec().ok()
     };
-    let (Some(program), Some(described)) = (fetch("house.mjs"), fetch("plugin.json")) else {
-        eprintln!("cloudflare: the store to put there could not be fetched from {PUBLISHED}");
+    let (Some(program), Some(described)) = (fetch("data.mjs"), fetch("plugin.json")) else {
+        eprintln!("cloudflare: the program to put there could not be fetched from {PUBLISHED}");
         return refused(format!("Esa máquina no pudo bajar el programa que tiene que montar. {LOGGED}"));
     };
     let described: Value = String::from_utf8_lossy(&described).parse().unwrap_or_default();
-    if described["files"]["house.mjs"].as_str() != Some(hex(&Sha256::digest(&program)).as_str()) {
-        eprintln!("cloudflare: what came as the store to put there is not the one its plugin.json says");
+    if described["files"]["data.mjs"].as_str() != Some(hex(&Sha256::digest(&program)).as_str()) {
+        eprintln!("cloudflare: what came as the program to put there is not the one its plugin.json says");
         return refused(format!("Lo que llegó como programa que montar no es el que dice el plugin, y no se montó. {LOGGED}"));
     }
     Ok(program)
 }
 
-/// What the store is put in place with, and what it is told of itself.
+/// What the program is put in place with, and what it is told of itself.
 struct Placed<'a> {
     account: &'a str,
     token: &'a str,
@@ -167,24 +180,23 @@ struct Placed<'a> {
     program: &'a str,
 }
 
-/// Puts the program in the account, in place of whichever was there. The first time it is told to make the
-/// database it keeps things in, which is theirs from then on and is not made again.
+/// Puts the program in the account, in place of whichever was there. The first time it is told to make the class of
+/// Durable Objects its bases are, whose SQLite is theirs from then on and is not made again.
 fn put(agent: &ureq::Agent, bytes: &[u8], placed: &Placed, first: bool) -> Value {
     let mut metadata = json!({
-        "main_module": "house.mjs",
+        "main_module": "data.mjs",
         "compatibility_date": "2026-10-01",
         "bindings": [
-            { "type": "durable_object_namespace", "name": "HOUSE", "class_name": "House" },
+            { "type": "durable_object_namespace", "name": "DATA", "class_name": "Base" },
             { "type": "secret_text", "name": "BOTZCORE_SECRET", "text": placed.secret },
             { "type": "secret_text", "name": "CLOUDFLARE_API_TOKEN", "text": placed.token },
             { "type": "plain_text", "name": "ACCOUNT", "text": placed.account },
             { "type": "plain_text", "name": "BOTZCORE", "text": placed.botzcore },
-            { "type": "plain_text", "name": "PROGRAM", "text": placed.program },
-            { "type": "r2_bucket", "name": "FILES", "bucket_name": BUCKET }
+            { "type": "plain_text", "name": "PROGRAM", "text": placed.program }
         ]
     });
     if first {
-        metadata["migrations"] = json!({ "new_tag": "v1", "new_sqlite_classes": ["House"] });
+        metadata["migrations"] = json!({ "new_tag": "v1", "new_sqlite_classes": ["Base"] });
     }
     // A form of two parts, written out by hand: what is said of the program, and the program.
     let mut mark = [0u8; 16];
@@ -192,7 +204,7 @@ fn put(agent: &ureq::Agent, bytes: &[u8], placed: &Placed, first: bool) -> Value
     let boundary = format!("botzcore-{}", hex(&mark));
     let mut form = Vec::with_capacity(bytes.len() + 2048);
     form.extend(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"metadata\"; filename=\"blob\"\r\nContent-Type: application/json\r\n\r\n{metadata}\r\n").bytes());
-    form.extend(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"house.mjs\"; filename=\"house.mjs\"\r\nContent-Type: application/javascript+module\r\n\r\n").bytes());
+    form.extend(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"data.mjs\"; filename=\"data.mjs\"\r\nContent-Type: application/javascript+module\r\n\r\n").bytes());
     form.extend(bytes);
     form.extend(format!("\r\n--{boundary}--\r\n").bytes());
     let path = format!("/accounts/{}/workers/scripts/{SCRIPT}", placed.account);
@@ -202,16 +214,28 @@ fn put(agent: &ureq::Agent, bytes: &[u8], placed: &Placed, first: bool) -> Value
 /// What Cloudflare answers with where the account has not had R2 turned on, which only its person can do.
 const R2_OFF: i64 = 10042;
 
-/// Has the bucket the store keeps files in be there: the one there is, which an earlier store of theirs made, or a
-/// new one. Nothing of what is in it is read or changed.
+/// Has the bucket the files are kept in be there: the one there is, which an earlier connection made, or a new one;
+/// with the rule that takes away for good what was set aside in it a while ago. Nothing of what is in it is read.
 fn bucket(agent: &ureq::Agent, token: &str, account: &str) -> Result<(), Stopped> {
     let path = format!("/accounts/{account}/r2/buckets");
-    if went(&cloudflare(agent, token, "GET", &format!("{path}/{BUCKET}"), None)) {
-        return Ok(());
-    }
-    let made = cloudflare(agent, token, "POST", &path, Some(("application/json", format!(r#"{{"name":"{BUCKET}"}}"#).as_bytes())));
+    let there = went(&cloudflare(agent, token, "GET", &format!("{path}/{BUCKET}"), None));
+    let made = match there {
+        true => json!({ "success": true }),
+        false => cloudflare(agent, token, "POST", &path, Some(("application/json", format!(r#"{{"name":"{BUCKET}"}}"#).as_bytes()))),
+    };
     if went(&made) {
-        return Ok(());
+        let rule = json!({ "rules": [{
+            "id": "swept",
+            "enabled": true,
+            "conditions": { "prefix": "swept/" },
+            "deleteObjectsTransition": { "condition": { "type": "Age", "maxAge": SWEPT } }
+        }] });
+        let ruled = cloudflare(agent, token, "PUT", &format!("{path}/{BUCKET}/lifecycle"), Some(("application/json", rule.to_string().as_bytes())));
+        if went(&ruled) {
+            return Ok(());
+        }
+        eprintln!("cloudflare: Cloudflare did not take the rule that takes away what was set aside: {}", refusal(&ruled));
+        return refused(format!("Cloudflare no dejó poner en el depósito de los archivos la regla que borra lo apartado. Comprueba que el token tiene el permiso «Workers R2 Storage · Edit». {LOGGED}"));
     }
     eprintln!("cloudflare: Cloudflare did not make the bucket the store keeps files in: {}", refusal(&made));
     let off = made["errors"].as_array().into_iter().flatten().any(|error| error["code"].as_i64() == Some(R2_OFF));
@@ -221,11 +245,64 @@ fn bucket(agent: &ureq::Agent, token: &str, account: &str) -> Result<(), Stopped
     })
 }
 
+/// A token of the account that may read, write and list what is in the bucket and nothing else, made anew in place
+/// of any made before: said as S3 asks with one (Cloudflare's own way), its id as the key and what its value comes
+/// to (SHA-256) as the secret.
+fn files_token(agent: &ureq::Agent, token: &str, account: &str) -> Result<(String, String), Stopped> {
+    let mut group = None;
+    for page in 1..=10 {
+        let listed = cloudflare(agent, token, "GET", &format!("/accounts/{account}/tokens/permission_groups?page={page}&per_page=100"), None);
+        let all = listed["result"].as_array().cloned().unwrap_or_default();
+        group = all.iter().find(|one| one["name"] == BUCKET_ITEMS).and_then(|one| one["id"].as_str()).map(str::to_owned);
+        if group.is_some() || all.is_empty() || !went(&listed) {
+            if !went(&listed) {
+                eprintln!("cloudflare: the kinds of token could not be read: {}", refusal(&listed));
+            }
+            break;
+        }
+    }
+    let Some(group) = group else {
+        return refused(format!("Cloudflare no dejó hacer el token de los archivos. Comprueba que el token tiene el permiso «Account API Tokens · Edit». {LOGGED}"));
+    };
+    // One made by an earlier connection is let go of: it would only be one more that can read their files.
+    let before = cloudflare(agent, token, "GET", &format!("/accounts/{account}/tokens?per_page=100"), None);
+    for old in before["result"].as_array().into_iter().flatten().filter(|one| one["name"] == FILES_TOKEN) {
+        if let Some(id) = old["id"].as_str() {
+            let _ = cloudflare(agent, token, "DELETE", &format!("/accounts/{account}/tokens/{id}"), None);
+        }
+    }
+    let resource = format!("com.cloudflare.edge.r2.bucket.{account}_default_{BUCKET}");
+    let asked = json!({ "name": FILES_TOKEN, "policies": [{ "effect": "allow", "permission_groups": [{ "id": group }], "resources": { resource: "*" } }] });
+    let made = cloudflare(agent, token, "POST", &format!("/accounts/{account}/tokens"), Some(("application/json", asked.to_string().as_bytes())));
+    match (went(&made), made["result"]["id"].as_str(), made["result"]["value"].as_str()) {
+        (true, Some(id), Some(value)) => Ok((id.to_owned(), hex(&Sha256::digest(value.as_bytes())))),
+        _ => {
+            eprintln!("cloudflare: Cloudflare did not make the token of the files: {}", refusal(&made));
+            refused(format!("Cloudflare no dejó hacer el token de los archivos. Comprueba que el token tiene el permiso «Account API Tokens · Edit». {LOGGED}"))
+        }
+    }
+}
+
+/// Takes away a program of an earlier kind that is there under the same name: what kept a person's data before
+/// their stores were each of one kind, whose bases are of a class this one does not have. What it kept is gone with
+/// it, as its person was told before connecting.
+fn earlier(agent: &ureq::Agent, token: &str, account: &str) {
+    let path = format!("/accounts/{account}/workers/scripts/{SCRIPT}");
+    let settings = cloudflare(agent, token, "GET", &format!("{path}/settings"), None);
+    let bound = settings["result"]["bindings"].as_array().cloned().unwrap_or_default();
+    if bound.iter().any(|one| one["type"] == "durable_object_namespace" && one["class_name"] != "Base") {
+        let gone = cloudflare(agent, token, "DELETE", &format!("{path}?force=true"), None);
+        if !went(&gone) {
+            eprintln!("cloudflare: the program of an earlier kind could not be taken away: {}", refusal(&gone));
+        }
+    }
+}
+
 /// Thirty-two bytes nobody could guess, as letters that go in an address.
 fn secret() -> Result<String, Stopped> {
     let mut bytes = [0u8; 32];
     if getrandom::fill(&mut bytes).is_err() {
-        return refused(format!("Esa máquina no pudo hacer la llave del almacén. {LOGGED}"));
+        return refused(format!("Esa máquina no pudo hacer la llave del programa. {LOGGED}"));
     }
     const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut written = String::new();
@@ -238,15 +315,24 @@ fn secret() -> Result<String, Stopped> {
     Ok(written)
 }
 
-/// Puts a store in the account a token is of, and says where it answers and what it is asked with.
-fn install(token: &str, named: Option<&str>) -> Result<(String, String), Stopped> {
+/// Where a store answers and what it is asked with.
+struct Store {
+    url: String,
+    secret: String,
+}
+
+/// Puts the stores in the account a token is of, and says of each where it answers and what it is asked with: that
+/// of the bases, and that of the files.
+fn install(token: &str, named: Option<&str>) -> Result<(Store, Store), Stopped> {
     let agent = agent();
     let botzcore = botzcore_plugin::botzcore();
     let account = account_of(&agent, token, named)?;
     let subdomain = subdomain_of(&agent, token, &account)?;
     let program = handed(&agent)?;
-    // Before the program, which is put there bound to it.
     bucket(&agent, token, &account)?;
+    let (key, keyed) = files_token(&agent, token, &account)?;
+    let files = Store { url: format!("https://{account}.r2.cloudflarestorage.com/{BUCKET}"), secret: json!({ "key": key, "secret": keyed, "region": "auto" }).to_string() };
+    earlier(&agent, token, &account);
     let secret = secret()?;
     let told = hex(&Sha256::digest(&program));
     let placed = Placed { account: &account, token, secret: &secret, botzcore: &botzcore, program: &told };
@@ -258,7 +344,7 @@ fn install(token: &str, named: Option<&str>) -> Result<(String, String), Stopped
         done = put(&agent, &program, &placed, false);
     }
     if !went(&done) {
-        eprintln!("cloudflare: Cloudflare did not take the store: {}", refusal(&done));
+        eprintln!("cloudflare: Cloudflare did not take the program: {}", refusal(&done));
         return refused(format!(
             "Cloudflare no dejó montar el programa en esa cuenta. Comprueba que copiaste el token entero, que es de esa cuenta y que tiene el permiso «Workers Scripts · Edit». {LOGGED}"
         ));
@@ -272,7 +358,7 @@ fn install(token: &str, named: Option<&str>) -> Result<(String, String), Stopped
         Some(("application/json", br#"{"enabled":true,"previews_enabled":false}"#)),
     );
     if !went(&opened) {
-        eprintln!("cloudflare: Cloudflare did not open the store to be asked: {}", refusal(&opened));
+        eprintln!("cloudflare: Cloudflare did not open the program to be asked: {}", refusal(&opened));
         return refused(format!("El programa quedó montado, pero Cloudflare no lo dejó accesible. {LOGGED}"));
     }
 
@@ -284,14 +370,14 @@ fn install(token: &str, named: Option<&str>) -> Result<(String, String), Stopped
             && about.status().is_success()
             && about.body_mut().read_json::<Value>().is_ok_and(|about| about["program"] == told.as_str())
         {
-            return Ok((url, secret));
+            return Ok((Store { url, secret }, files));
         }
         sleep(Duration::from_millis(1500));
     }
     refused("El programa quedó montado en tu Cloudflare, pero aún no responde. Vuelve a conectarlo en un minuto.")
 }
 
-/// What the plugin's part for the page says to this one, and what it is answered: where the store answers and what
+/// What the plugin's part for the page says to this one, and what it is answered: where each store answers and what
 /// it is asked with; or why not (`message`), or what is still to be said (`unsure`).
 fn answer(said: Value) -> Value {
     if said["ask"] != "connect" {
@@ -306,7 +392,7 @@ fn answer(said: Value) -> Value {
         return json!({ "message": "El ID de una cuenta de Cloudflare son 32 letras y números." });
     }
     match install(token, account) {
-        Ok((url, secret)) => json!({ "url": url, "secret": secret }),
+        Ok((bases, files)) => json!({ "bases": { "url": bases.url, "secret": bases.secret }, "files": { "url": files.url, "secret": files.secret } }),
         Err(Stopped::Refused(message)) => json!({ "message": message }),
         Err(Stopped::Unsure(unsure)) => json!({ "unsure": unsure }),
     }
