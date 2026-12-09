@@ -1,0 +1,26 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "name": "botzcore-plugin-cloudflare",
+      "devDependencies": {
+        "@botzcore/cli": "^0.1.0",
+        "@cloudflare/workers-types": "^5.20261114.1",
+        "@types/node": "^26.6.11",
+        "typescript": "^6.0.3",
+      },
+    },
+  },
+  "packages": {
+    "@botzcore/cli": ["@botzcore/cli@0.1.0", "", { "dependencies": { "typescript": "^6.0.3" }, "bin": { "botzcore": "bin/botzcore.ts" } }, "sha512-w/JF46Q5tplZSlsElmUCKMQGv8AL0DDzY/wJCnfVEffuBx6On/4XN86Iv93hq0hWzrLtz6kh0yDJL502w9NBGA=="],
+
+    "@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261207.1", "", {}, "sha512-VTDKl/dJDuNCBNEu95D1CPEV+y69Ak3lFw2xdgVyv29zHjGPYJrPbVN0fKqtPx6rUUjOhWVcOOZhN9ieixLq3Q=="],
+
+    "@types/node": ["@types/node@26.6.11", "", { "dependencies": { "undici-types": "~8.9.0" } }, "sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ=="],
+
+    "typescript": ["typescript@6.0.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw=="],
+
+    "undici-types": ["undici-types@8.9.0", "", {}, "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="],
+  }
+}

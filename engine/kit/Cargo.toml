@@ -1,0 +1,9 @@
+[package]
+name = "botzcore-plugin"
+version = "0.1.0"
+edition = "2024"
+description = "El contrato entre el motor de botzcore y la parte que un plugin tiene en una máquina."
+publish = false
+
+[dependencies]
+serde_json = "1"

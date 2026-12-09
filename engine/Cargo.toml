@@ -1,0 +1,30 @@
+[package]
+name = "botzcore-plugin-cloudflare"
+version = "0.1.0"
+edition = "2024"
+description = "La parte de máquina del plugin de Cloudflare: monta el almacén en la cuenta de la persona."
+publish = false
+
+# One program with a fixed name, so `botzcore plugin pack` and the release workflow find it without asking cargo.
+[[bin]]
+name = "engine"
+path = "src/main.rs"
+
+# A workspace of its own, whatever folder it is in.
+[workspace]
+
+[dependencies]
+botzcore-plugin = { path = "kit" }
+getrandom = "0.3"
+sha2 = "0.11"
+# Ciphered with ring, which needs only a compiler of C to be built, on every system this is built for.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "json"] }
+
+# What is given to a person: small, and with nothing in it that tells how it is made.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = "z"
+panic = "abort"
