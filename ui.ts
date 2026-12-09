@@ -8,7 +8,7 @@ import type { Kit, Machine, Parts, Store } from '@botzcore/cli/kit';
 // Putting them there is done by this plugin's own program on one of the person's machines (engine/), which is told
 // the token and answers where each store is and what it is asked with: Cloudflare's API does not answer a page. They
 // are then written down by botzcore (`kit.stores`), which is what makes each a place a part of their data can be
-// moved to: the one of the bases (data.ts). The files are not put there: they live on a machine.
+// moved to: the one of the bases (data.ts); and the one of a copy of the files (a bucket of R2), which live on a machine.
 
 /** What the program is called in the account it is put in (engine/src/main.rs). */
 const script = 'botzcore-data';
@@ -56,11 +56,14 @@ function tile(into: HTMLElement, kit: Kit) {
 }
 
 // Cloudflare's own form for making a token, opened with everything in it: what it is to be called and what it is
-// to be allowed, and no more than that: to put programs in the account, which is what keeps the bases, and to say
+// to be allowed, and no more than that: to put programs in the account, which is what keeps the bases, to make the
+// bucket of R2 the files are kept in, to make the token of that bucket alone that the engines ask it with, and to say
 // which account it is of.
 const allowed = encodeURIComponent(
 	JSON.stringify([
 		{ key: 'workers_scripts', type: 'edit' },
+		{ key: 'workers_r2', type: 'edit' },
+		{ key: 'account_api_tokens', type: 'edit' },
 		{ key: 'account_settings', type: 'read' }
 	])
 );
@@ -94,7 +97,7 @@ function page(into: HTMLElement, kit: Kit) {
 			el(
 				'p',
 				{ className: 'settings-description' },
-				`Este plugin monta en tu cuenta de Cloudflare un programa pequeño, «${script}», que guarda tus datos. Es tuyo: lo ves en tu panel de Cloudflare y lo puedes quitar. Tus archivos adjuntos no van ahí: se quedan en tu equipo. Conectarlo no mueve nada: cada parte de tus datos se muda cuando tú lo digas, en Ajustes → Datos.`
+				`Este plugin monta en tu cuenta de Cloudflare un programa pequeño, «${script}», que guarda tus datos, y un depósito de R2 con el mismo nombre para una copia de tus archivos adjuntos, que siguen viviendo en tu equipo. Son tuyos: los ves en tu panel de Cloudflare y los puedes quitar. Conectarlo no mueve nada: cada parte de tus datos se muda cuando tú lo digas, en Ajustes → Datos.`
 			)
 		];
 
@@ -126,8 +129,9 @@ function page(into: HTMLElement, kit: Kit) {
 			parts.push(
 				note('Para montarlo hace falta un token de tu cuenta. Se usa una vez y no se guarda en botzcore: se lo queda solo tu programa, para actualizarse.'),
 				el('p', {}, link),
-				note('Se abre el formulario ya relleno, con los dos permisos que hacen falta («Workers Scripts · Edit» y «Account Settings · Read»). Créalo, copia el token y pégalo aquí.'),
+				note('Se abre el formulario ya relleno, con los cuatro permisos que hacen falta («Workers Scripts · Edit», «Workers R2 Storage · Edit», «Account API Tokens · Edit» y «Account Settings · Read»). Créalo, copia el token y pégalo aquí.'),
 				note('Si ya tenías conectado un Cloudflare de antes, conectarlo de nuevo lo sustituye, y lo que guardaba se pierde.'),
+				note('La copia de tus archivos se guarda en R2, que hay que tener activado en tu cuenta: se activa una vez en el panel de Cloudflare, en «R2», y pide una tarjeta aunque no se pague.'),
 				form,
 				note(machine ? `Lo monta tu máquina ${machine.name}: Cloudflare no deja hacerlo desde una página.` : 'Para conectar hace falta una de tus máquinas encendida: es ella la que lo monta en tu cuenta.'),
 				state.unsure ? note(state.unsure) : false
@@ -146,12 +150,13 @@ function page(into: HTMLElement, kit: Kit) {
 			const machine = doer(kit);
 			if (!machine) throw new Error('Ninguna de tus máquinas contesta ahora. Enciende una y vuelve a intentarlo.');
 			type Put = { url?: string; secret?: string };
-			const said = (await kit.tell(machine.id, { ask: 'connect', token: token.trim(), account: account.trim() || undefined })) as { bases?: Put; message?: string; unsure?: string } | null;
+			const said = (await kit.tell(machine.id, { ask: 'connect', token: token.trim(), account: account.trim() || undefined })) as { bases?: Put; files?: Put; message?: string; unsure?: string } | null;
 			// Not a failure so much as a question: what is still to be said.
 			if (said?.unsure) state = { ...(state ?? { data: false }), unsure: said.unsure };
-			else if (!said?.bases?.url || !said.bases.secret) throw new Error(said?.message ?? otherwise);
+			else if (!said?.bases?.url || !said.bases.secret || !said.files?.url || !said.files.secret) throw new Error(said?.message ?? otherwise);
 			else {
-				state = stood(await kit.stores.settle({ kind: 'libsql', url: said.bases.url, secret: said.bases.secret, name }));
+				await kit.stores.settle({ kind: 'libsql', url: said.bases.url, secret: said.bases.secret, name });
+				state = stood(await kit.stores.settle({ kind: 's3', url: said.files.url, secret: said.files.secret, name }));
 				// Not kept by the page a moment longer than it takes.
 				token = account = '';
 				kit.changed();
@@ -175,6 +180,7 @@ function page(into: HTMLElement, kit: Kit) {
 		problem = '';
 		draw();
 		try {
+			await kit.stores.unsettle('s3');
 			state = stood(await kit.stores.unsettle('libsql'));
 			kit.changed();
 		} catch (wrong) {

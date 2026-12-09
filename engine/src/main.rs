@@ -1,7 +1,8 @@
 //! This plugin's part on a machine: putting a person's stores in a Cloudflare account of their own, with a token of
-//! that account that they hand over for the purpose: the program that runs their bases (data.ts). Their files are not
-//! put there: they live on a machine. Done from one of their machines, and not from the page, because Cloudflare's
-//! API does not answer a browser.
+//! that account that they hand over for the purpose. Two: the program that runs their bases (data.ts), and a bucket of
+//! R2 for their files, with a token of that bucket alone that the engines ask it as S3 with, and a rule that takes
+//! away what was set aside there after a while. Done from one of their machines, and not from the page, because
+//! Cloudflare's API does not answer a browser.
 //!
 //! The token handed over is used for this and for nothing else, and is not kept here: the program keeps it, in that
 //! account, to put each newer one of itself in place. What is answered is where each store answers and what it is
@@ -20,6 +21,19 @@ const API: &str = "https://api.cloudflare.com/client/v4";
 
 /// What the program is called in the account it is put in.
 const SCRIPT: &str = "botzcore-data";
+
+/// What the bucket of R2 the files are kept in is called, in that same account (installing.ts).
+const BUCKET: &str = "botzcore-data";
+
+/// What the token the engines ask that bucket with is called in the account: one at a time, the last one made.
+const FILES_TOKEN: &str = "botzcore-data-files";
+
+/// What a token may do that lets it read, write and list what is in a bucket, and nothing else (Cloudflare's own name).
+const BUCKET_ITEMS: &str = "Workers R2 Storage Bucket Item Write";
+
+/// For how long what was set aside in the bucket (`swept/`) is kept before it is gone for good, in seconds: as the
+/// engines keep it on a machine (botzcore, engine/src/attached, `SWEPT`).
+const SWEPT: u64 = 30 * 24 * 60 * 60;
 
 /// Where this plugin is published (its latest release): its plugin.json, and beside it the program (installing.ts).
 const PUBLISHED: &str = "https://github.com/JuanZea/botzcore-cloudflare-plugin/releases/latest/download";
@@ -197,6 +211,78 @@ fn put(agent: &ureq::Agent, bytes: &[u8], placed: &Placed, first: bool) -> Value
     cloudflare(agent, placed.token, "PUT", &path, Some((&format!("multipart/form-data; boundary={boundary}"), &form)))
 }
 
+/// What Cloudflare answers with where the account has not had R2 turned on, which only its person can do.
+const R2_OFF: i64 = 10042;
+
+/// Has the bucket the files are kept in be there: the one there is, which an earlier connection made, or a new one;
+/// with the rule that takes away for good what was set aside in it a while ago. Nothing of what is in it is read.
+fn bucket(agent: &ureq::Agent, token: &str, account: &str) -> Result<(), Stopped> {
+    let path = format!("/accounts/{account}/r2/buckets");
+    let there = went(&cloudflare(agent, token, "GET", &format!("{path}/{BUCKET}"), None));
+    let made = match there {
+        true => json!({ "success": true }),
+        false => cloudflare(agent, token, "POST", &path, Some(("application/json", format!(r#"{{"name":"{BUCKET}"}}"#).as_bytes()))),
+    };
+    if went(&made) {
+        let rule = json!({ "rules": [{
+            "id": "swept",
+            "enabled": true,
+            "conditions": { "prefix": "swept/" },
+            "deleteObjectsTransition": { "condition": { "type": "Age", "maxAge": SWEPT } }
+        }] });
+        let ruled = cloudflare(agent, token, "PUT", &format!("{path}/{BUCKET}/lifecycle"), Some(("application/json", rule.to_string().as_bytes())));
+        if went(&ruled) {
+            return Ok(());
+        }
+        eprintln!("cloudflare: Cloudflare did not take the rule that takes away what was set aside: {}", refusal(&ruled));
+        return refused(format!("Cloudflare no dejó poner en el depósito de los archivos la regla que borra lo apartado. Comprueba que el token tiene el permiso «Workers R2 Storage · Edit». {LOGGED}"));
+    }
+    eprintln!("cloudflare: Cloudflare did not make the bucket the store keeps files in: {}", refusal(&made));
+    let off = made["errors"].as_array().into_iter().flatten().any(|error| error["code"].as_i64() == Some(R2_OFF));
+    refused(match off {
+        true => "Tu cuenta de Cloudflare no tiene R2 activado, que es donde se guardan los archivos. Actívalo una vez en su panel, en «R2» (pide una tarjeta aunque no se pague), y vuelve a intentarlo.".to_owned(),
+        false => format!("Cloudflare no dejó crear en R2 el depósito de los archivos. Comprueba que el token tiene el permiso «Workers R2 Storage · Edit» y que R2 está activado en tu cuenta. {LOGGED}"),
+    })
+}
+
+/// A token of the account that may read, write and list what is in the bucket and nothing else, made anew in place
+/// of any made before: said as S3 asks with one (Cloudflare's own way), its id as the key and what its value comes
+/// to (SHA-256) as the secret.
+fn files_token(agent: &ureq::Agent, token: &str, account: &str) -> Result<(String, String), Stopped> {
+    let mut group = None;
+    for page in 1..=10 {
+        let listed = cloudflare(agent, token, "GET", &format!("/accounts/{account}/tokens/permission_groups?page={page}&per_page=100"), None);
+        let all = listed["result"].as_array().cloned().unwrap_or_default();
+        group = all.iter().find(|one| one["name"] == BUCKET_ITEMS).and_then(|one| one["id"].as_str()).map(str::to_owned);
+        if group.is_some() || all.is_empty() || !went(&listed) {
+            if !went(&listed) {
+                eprintln!("cloudflare: the kinds of token could not be read: {}", refusal(&listed));
+            }
+            break;
+        }
+    }
+    let Some(group) = group else {
+        return refused(format!("Cloudflare no dejó hacer el token de los archivos. Comprueba que el token tiene el permiso «Account API Tokens · Edit». {LOGGED}"));
+    };
+    // One made by an earlier connection is let go of: it would only be one more that can read their files.
+    let before = cloudflare(agent, token, "GET", &format!("/accounts/{account}/tokens?per_page=100"), None);
+    for old in before["result"].as_array().into_iter().flatten().filter(|one| one["name"] == FILES_TOKEN) {
+        if let Some(id) = old["id"].as_str() {
+            let _ = cloudflare(agent, token, "DELETE", &format!("/accounts/{account}/tokens/{id}"), None);
+        }
+    }
+    let resource = format!("com.cloudflare.edge.r2.bucket.{account}_default_{BUCKET}");
+    let asked = json!({ "name": FILES_TOKEN, "policies": [{ "effect": "allow", "permission_groups": [{ "id": group }], "resources": { resource: "*" } }] });
+    let made = cloudflare(agent, token, "POST", &format!("/accounts/{account}/tokens"), Some(("application/json", asked.to_string().as_bytes())));
+    match (went(&made), made["result"]["id"].as_str(), made["result"]["value"].as_str()) {
+        (true, Some(id), Some(value)) => Ok((id.to_owned(), hex(&Sha256::digest(value.as_bytes())))),
+        _ => {
+            eprintln!("cloudflare: Cloudflare did not make the token of the files: {}", refusal(&made));
+            refused(format!("Cloudflare no dejó hacer el token de los archivos. Comprueba que el token tiene el permiso «Account API Tokens · Edit». {LOGGED}"))
+        }
+    }
+}
+
 /// Takes away a program of an earlier kind that is there under the same name: what kept a person's data before
 /// their stores were each of one kind, whose bases are of a class this one does not have. What it kept is gone with
 /// it, as its person was told before connecting.
@@ -235,13 +321,17 @@ struct Store {
     secret: String,
 }
 
-/// Puts the store of the bases in the account a token is of, and says where it answers and what it is asked with.
-fn install(token: &str, named: Option<&str>) -> Result<Store, Stopped> {
+/// Puts the stores in the account a token is of, and says of each where it answers and what it is asked with: that
+/// of the bases, and that of the files.
+fn install(token: &str, named: Option<&str>) -> Result<(Store, Store), Stopped> {
     let agent = agent();
     let botzcore = botzcore_plugin::botzcore();
     let account = account_of(&agent, token, named)?;
     let subdomain = subdomain_of(&agent, token, &account)?;
     let program = handed(&agent)?;
+    bucket(&agent, token, &account)?;
+    let (key, keyed) = files_token(&agent, token, &account)?;
+    let files = Store { url: format!("https://{account}.r2.cloudflarestorage.com/{BUCKET}"), secret: json!({ "key": key, "secret": keyed, "region": "auto" }).to_string() };
     earlier(&agent, token, &account);
     let secret = secret()?;
     let told = hex(&Sha256::digest(&program));
@@ -280,7 +370,7 @@ fn install(token: &str, named: Option<&str>) -> Result<Store, Stopped> {
             && about.status().is_success()
             && about.body_mut().read_json::<Value>().is_ok_and(|about| about["program"] == told.as_str())
         {
-            return Ok(Store { url, secret });
+            return Ok((Store { url, secret }, files));
         }
         sleep(Duration::from_millis(1500));
     }
@@ -302,7 +392,7 @@ fn answer(said: Value) -> Value {
         return json!({ "message": "El ID de una cuenta de Cloudflare son 32 letras y números." });
     }
     match install(token, account) {
-        Ok(bases) => json!({ "bases": { "url": bases.url, "secret": bases.secret } }),
+        Ok((bases, files)) => json!({ "bases": { "url": bases.url, "secret": bases.secret }, "files": { "url": files.url, "secret": files.secret } }),
         Err(Stopped::Refused(message)) => json!({ "message": message }),
         Err(Stopped::Unsure(unsure)) => json!({ "unsure": unsure }),
     }

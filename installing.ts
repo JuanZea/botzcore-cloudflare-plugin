@@ -8,6 +8,9 @@ const api = 'https://api.cloudflare.com/client/v4';
 /** What the program is called in the account it is put in. */
 export const script = 'botzcore-data';
 
+/** What the bucket of R2 the files are kept in is called, in that same account: asked by the engines as S3. */
+export const bucket = 'botzcore-data';
+
 /**
  * Where this plugin is published (its latest release), which is where the program finds the one handed out now: its
  * plugin.json says what tells it apart (`files`), and beside it is the program itself. Written the same in engine/.
