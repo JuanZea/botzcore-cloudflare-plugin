@@ -5,7 +5,7 @@
     "": {
       "name": "botzcore-plugin-cloudflare",
       "devDependencies": {
-        "@botzcore/cli": "^0.2.0",
+        "@botzcore/cli": "^0.5.0",
         "@cloudflare/workers-types": "^5.20261114.1",
         "@types/node": "^26.6.11",
         "typescript": "^6.0.3",
@@ -13,7 +13,7 @@
     },
   },
   "packages": {
-    "@botzcore/cli": ["@botzcore/cli@0.2.0", "", { "dependencies": { "typescript": "^6.0.3" }, "bin": { "botzcore": "bin/botzcore.ts" } }, "sha512-TGystKHviUWwN80twGosEKOACMntSKmwYfiPdO/XorOXeFxGdW2TvkpNZ3YJ5+//bVuV6LpeAkMOB/taIn/eBQ=="],
+    "@botzcore/cli": ["@botzcore/cli@0.5.0", "", { "dependencies": { "typescript": "^6.0.3" }, "bin": { "botzcore": "bin/botzcore.ts" } }, "sha512-mewHgx9yjpa7J+1oXieyhQmbMcXyih9QinL83LWCR1RkLp9EfjBZz0ALVzLvDkq84H8ASbe1d1zocnUbhBDsYg=="],
 
     "@cloudflare/workers-types": ["@cloudflare/workers-types@5.20261207.1", "", {}, "sha512-VTDKl/dJDuNCBNEu95D1CPEV+y69Ak3lFw2xdgVyv29zHjGPYJrPbVN0fKqtPx6rUUjOhWVcOOZhN9ieixLq3Q=="],
 

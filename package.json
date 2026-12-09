@@ -8,7 +8,7 @@
 		"pack": "botzcore plugin pack"
 	},
 	"devDependencies": {
-		"@botzcore/cli": "^0.2.0",
+		"@botzcore/cli": "^0.5.0",
 		"@cloudflare/workers-types": "^5.20261114.1",
 		"@types/node": "^26.6.11",
 		"typescript": "^6.0.3"
