@@ -1,7 +1,7 @@
 # botzcore-cloudflare-plugin
 
-El plugin «Cloudflare» de botzcore: guarda los datos de la persona en su propia cuenta de Cloudflare, donde no
-dependen de ninguna de sus máquinas. Es uno de los oficiales: botzcore lo lista a todos por su enlace,
+El plugin «Cloudflare» de botzcore: guarda las bases de la persona en su propia cuenta de Cloudflare, donde no
+dependen de ninguna de sus máquinas. Sus archivos adjuntos no: viven en una máquina suya (desde 0.6.0). Es uno de los oficiales: botzcore lo lista a todos por su enlace,
 `https://github.com/JuanZea/botzcore-cloudflare-plugin/releases/latest/download`.
 
 ## Cómo funciona
@@ -12,12 +12,12 @@ dependen de ninguna de sus máquinas. Es uno de los oficiales: botzcore lo lista
     se crea la primera vez que se le pregunta. No retiene, no cuenta ni lista: eso lo escriben los motores en cada
     base. Las transacciones del motor (`BEGIN` … `COMMIT`/`ROLLBACK`) las hace con `transactionSync`, porque la SQLite
     de un Durable Object no acepta esas órdenes.
-  - Un depósito de R2, `botzcore-data`, para los archivos, que los motores leen y escriben como S3 con un token de
-    ese depósito solo (`botzcore-data-files`, uno a la vez), y una regla que borra lo apartado (`swept/`) a los 30
-    días.
   - Lo monta una máquina y no la página porque Cloudflare no contesta a un navegador.
-- **Su página** (`ui.ts`) apunta en botzcore los dos almacenes (`kit.stores`): el de las bases (`libsql`) y el de los
-  archivos (`s3`). Mudar cada parte ahí es del núcleo, en Ajustes → «Datos».
+- **Su página** (`ui.ts`) apunta en botzcore el almacén de las bases (`kit.stores`, `libsql`). Mudar cada parte ahí es
+  del núcleo, en Ajustes → «Datos». El token que pide solo necesita «Workers Scripts · Edit» y «Account Settings ·
+  Read».
+- **Hasta 0.5.0 montaba también un depósito de R2** (`botzcore-data`) para los archivos, con su token
+  (`botzcore-data-files`). Ya no lo hace ni lo quita: si se montó, sigue en la cuenta hasta que la persona lo borre.
 - **Se pone al día solo**: mira el `plugin.json` del último release y, si su `data.mjs` es otro, lo baja, comprueba
   que sea el que dice ese `plugin.json` y se pone en su sitio. El programa de máquina lo baja de ahí mismo. Nada va
   firmado: se confía en él como en el plugin.
@@ -36,9 +36,3 @@ Con el CLI de botzcore (`@botzcore/cli`, de momento desde `../botzcore-cli`):
 
 Publicar: subir `version` en `plugin.json` y empujar el tag `v<versión>`. El workflow compila el programa para los
 cuatro sistemas y lo deja todo en el release.
-
-## Sabido
-
-- Nada de esto ha corrido aún contra un Cloudflare de verdad: crear el token del depósito
-  (`/accounts/<cuenta>/tokens`, permiso «Workers R2 Storage Bucket Item Write») y la regla del depósito están hechos
-  según la documentación de Cloudflare.

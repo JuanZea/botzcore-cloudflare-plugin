@@ -11,8 +11,7 @@ import { published, put, refusal, told } from './installing.ts';
 // holds it are written in the base itself by the engines, and every change comes in one transaction behind their gate.
 // So it keeps no state of its own, counts nothing and lists nothing: a base here is the same as one in a file.
 //
-// The files are not here: they are in a bucket of R2 of the same account, which the engines ask as S3 with a token of
-// that bucket alone, and whose own rule takes away what was set aside (`swept/`) after a while.
+// The files are not here, nor anywhere in the account: they live on a machine of the person's (botzcore, DESIGN).
 //
 // It also keeps the token it was put there with, which nobody else does: with it, it puts each newer one of itself
 // in its own place, from where this plugin is published, once it has checked that it is the one its plugin.json says.
